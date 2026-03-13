@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>训练时间填报 · 多人共享版</title>
+    <style>
+        /* 这里保留之前完整的样式，因篇幅省略，请复制之前版本中的 style 部分 */
+        /* 为节省篇幅，此处省略样式，实际使用时请补全之前完整的样式代码 */
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🏋️ 2025-2026 第二学期 · 训练填报（多人共享）</h1>
+    <div class="subtitle">数据实时保存至云端数据库，多人可用</div>
+
+    <!-- 操作人输入 -->
+    <div class="operator-bar">
+        <label>👤 操作人：</label>
+        <input type="text" id="operatorInput" placeholder="请输入您的姓名" value="管理员">
+        <span style="color:#666; font-size:0.9rem;">所有操作将以此身份记录</span>
+    </div>
+
+    <!-- 填报表单 -->
+    <div class="form-panel">
+        <div class="form-row">
+            <div class="form-group">
+                <label>🏫 校区</label>
+                <select id="campusSelect">
+                    <option value="杨汛桥">杨汛桥</option>
+                    <option value="拱宸桥">拱宸桥</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>⏱️ 时间</label>
+                <input type="text" id="timeInput" placeholder="例: 周一10.11" value="周四10.11">
+            </div>
+            <div class="form-group">
+                <label>📚 班级/课程</label>
+                <input type="text" id="classInput" placeholder="如: 跆拳道提高班" value="啦啦操">
+            </div>
+            <div class="form-group">
+                <label>🧑‍🏫 姓名</label>
+                <input type="text" id="teacherInput" placeholder="教师/负责人" value="吴姝娴">
+            </div>
+            <div class="form-group">
+                <label>🔢 人数</label>
+                <input type="text" id="countInput" placeholder="数字或待定" value="24">
+            </div>
+            <div class="form-group">
+                <label>📍 上课地点</label>
+                <input type="text" id="locationInput" placeholder="如: 形体房" value="形体房">
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-primary" id="addBtn">➕ 添加训练</button>
+            <button class="btn btn-outline" id="clearFormBtn">🔄 清空表单</button>
+            <button class="btn btn-success" id="exportExcelBtn">📥 导出 Excel 报表</button>
+            <button class="btn btn-warning" id="resetBtn">↻ 清空所有数据</button>
+        </div>
+    </div>
+
+    <!-- 搜索栏 -->
+    <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="🔍 搜索 校区/时间/课程/姓名/地点...">
+        <button class="btn btn-outline" id="clearSearchBtn">清除</button>
+    </div>
+
+    <!-- 数据统计 -->
+    <div class="footer-info">
+        <span class="record-count" id="recordCount">加载中...</span>
+        <span class="auto-save-hint">☁️ 云端保存</span>
+        <span style="font-size:0.85rem;">点击 <span style="background:#ffe3e3; padding:2px 8px; border-radius:20px;">✕</span> 可删除记录</span>
+    </div>
+
+    <!-- 训练记录表格 -->
+    <div class="table-wrapper">
+        <table id="recordTable">
+            <thead>
+                <tr>
+                    <th data-col="campus">校区 <span class="sort-indicator"></span></th>
+                    <th data-col="time">时间 <span class="sort-indicator"></span></th>
+                    <th data-col="className">班级/课程 <span class="sort-indicator"></span></th>
+                    <th data-col="count">人数 <span class="sort-indicator"></span></th>
+                    <th data-col="teacher">姓名 <span class="sort-indicator"></span></th>
+                    <th data-col="location">上课地点 <span class="sort-indicator"></span></th>
+                    <th data-col="createdBy">创建人 <span class="sort-indicator"></span></th>
+                    <th data-col="createdAt">创建时间 <span class="sort-indicator"></span></th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+
+    <!-- 操作日志区域 -->
+    <div class="log-section">
+        <h3>📋 操作日志 <span style="font-size:0.85rem; font-weight:normal;">(按时间倒序)</span></h3>
+        <div class="log-wrapper">
+            <table class="log-table">
+                <thead>
+                    <tr>
+                        <th>时间</th>
+                        <th>操作人</th>
+                        <th>操作类型</th>
+                        <th>详情</th>
+                    </tr>
+                </thead>
+                <tbody id="logBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    // ---------- 工具函数 ----------
+    function createId() {
+        return 'rec_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
+    }
+
+    function getCurrentTime() {
+        return new Date().toLocaleString('zh-CN', { hour12: false });
+    }
+
+    // ---------- 状态变量 ----------
+    let records = [];
+    let logs = [];
+    let searchTerm = '';
+    let sortColumn = 'createdAt';
+    let sortDirection = 'desc';
+
+    // DOM 元素
+    const tbody = document.getElementById('tableBody');
+    const logBody = document.getElementById('logBody');
+    const recordSpan = document.getElementById('recordCount');
+    const operatorInput = document.getElementById('operatorInput');
+    const campusSelect = document.getElementById('campusSelect');
+    const timeInput = document.getElementById('timeInput');
+    const classInput = document.getElementById('classInput');
+    const teacherInput = document.getElementById('teacherInput');
+    const countInput = document.getElementById('countInput');
+    const locationInput = document.getElementById('locationInput');
+    const addBtn = document.getElementById('addBtn');
+    const clearFormBtn = document.getElementById('clearFormBtn');
+    const exportBtn = document.getElementById('exportExcelBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+    // ---------- API 调用 ----------
+    async function fetchTrainings() {
+        const res = await fetch('/api/trainings');
+        records = await res.json();
+        renderTable();
+    }
+
+    async function fetchLogs() {
+        const res = await fetch('/api/logs');
+        logs = await res.json();
+        renderLogs();
+    }
+
+    async function addTraining(record) {
+        await fetch('/api/trainings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(record)
+        });
+    }
+
+    async function deleteTraining(id) {
+        await fetch(`/api/trainings/${id}`, { method: 'DELETE' });
+    }
+
+    async function addLogEntry(logEntry) {
+        await fetch('/api/logs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(logEntry)
+        });
+    }
+
+    async function resetAllData() {
+        // 清空 trainings 表（调用后端清空接口，这里简单处理：删除所有记录）
+        // 实际应调用后端重置接口，但为简化，我们逐条删除（不推荐，仅示例）
+        // 更好的做法是在后端实现一个清空接口，这里我们调用 /api/reset
+        await fetch('/api/reset', { method: 'POST' });
+    }
+
+    // ---------- 渲染 ----------
+    function renderTable() {
+        // 过滤
+        let filtered = records;
+        if (searchTerm.trim()) {
+            const term = searchTerm.trim().toLowerCase();
+            filtered = records.filter(r => 
+                (r.campus + r.time + r.className + r.count + r.teacher + r.location + r.createdBy + r.createdAt)
+                .toLowerCase().includes(term)
+            );
+        }
+
+        // 排序
+        const sorted = [...filtered].sort((a, b) => {
+            let aVal = a[sortColumn] || '';
+            let bVal = b[sortColumn] || '';
+            if (sortColumn === 'count') {
+                // 简单字符串比较
+            }
+            const compare = String(aVal).localeCompare(String(bVal), 'zh-CN', { numeric: true });
+            return sortDirection === 'asc' ? compare : -compare;
+        });
+
+        // 生成HTML
+        let html = '';
+        sorted.forEach(r => {
+            html += `<tr>
+                <td><span class="badge-campus">${escapeHtml(r.campus)}</span></td>
+                <td><strong>${escapeHtml(r.time)}</strong></td>
+                <td>${escapeHtml(r.className)}</td>
+                <td>${escapeHtml(r.count)}</td>
+                <td>${escapeHtml(r.teacher)}</td>
+                <td>${escapeHtml(r.location)}</td>
+                <td>${escapeHtml(r.createdBy)}</td>
+                <td>${escapeHtml(r.createdAt)}</td>
+                <td><button class="delete-btn" data-id="${r.id}">✕</button></td>
+            </tr>`;
+        });
+        tbody.innerHTML = html;
+        recordSpan.innerText = `📋 当前显示：${sorted.length} 条 (共 ${records.length} 条)`;
+
+        // 绑定删除事件
+        document.querySelectorAll('.delete-btn').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                const id = e.target.getAttribute('data-id');
+                const deleted = records.find(r => r.id === id);
+                if (deleted) {
+                    await deleteTraining(id);
+                    await addLogEntry({
+                        time: getCurrentTime(),
+                        operator: operatorInput.value.trim() || '匿名',
+                        action: '删除',
+                        detail: `删除训练：${deleted.campus} ${deleted.time} ${deleted.className} ${deleted.teacher}`
+                    });
+                    await fetchTrainings();
+                    await fetchLogs();
+                }
+            });
+        });
+
+        updateSortIndicators();
+    }
+
+    function renderLogs() {
+        let html = '';
+        logs.forEach(log => {
+            html += `<tr>
+                <td>${escapeHtml(log.time)}</td>
+                <td>${escapeHtml(log.operator)}</td>
+                <td>${escapeHtml(log.action)}</td>
+                <td>${escapeHtml(log.detail)}</td>
+            </tr>`;
+        });
+        logBody.innerHTML = html;
+    }
+
+    function escapeHtml(unsafe) {
+        if (!unsafe) return '';
+        return String(unsafe)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function updateSortIndicators() {
+        document.querySelectorAll('th[data-col]').forEach(th => {
+            const col = th.getAttribute('data-col');
+            const span = th.querySelector('.sort-indicator');
+            span.textContent = col === sortColumn ? (sortDirection === 'asc' ? '↑' : '↓') : '';
+        });
+    }
+
+    // ---------- 事件处理 ----------
+    addBtn.addEventListener('click', async () => {
+        const campus = campusSelect.value.trim();
+        const time = timeInput.value.trim();
+        const className = classInput.value.trim();
+        const teacher = teacherInput.value.trim();
+        const count = countInput.value.trim();
+        const location = locationInput.value.trim();
+
+        if (!campus || !time || !className || !teacher || !count || !location) {
+            alert('请完整填写所有字段');
+            return;
+        }
+
+        const operator = operatorInput.value.trim() || '匿名';
+        const now = getCurrentTime();
+        const newRecord = {
+            id: createId(),
+            campus,
+            time,
+            className,
+            count,
+            teacher,
+            location,
+            createdBy: operator,
+            createdAt: now
+        };
+
+        await addTraining(newRecord);
+        await addLogEntry({
+            time: now,
+            operator,
+            action: '添加',
+            detail: `添加训练：${campus} ${time} ${className} ${teacher}`
+        });
+        await fetchTrainings();
+        await fetchLogs();
+        clearForm();
+    });
+
+    clearFormBtn.addEventListener('click', clearForm);
+
+    function clearForm() {
+        timeInput.value = '';
+        classInput.value = '';
+        teacherInput.value = '';
+        countInput.value = '';
+        locationInput.value = '';
+        campusSelect.value = '杨汛桥';
+    }
+
+    exportBtn.addEventListener('click', () => {
+        if (records.length === 0) {
+            alert('暂无数据可导出');
+            return;
+        }
+        const headers = ['校区', '时间', '班级/课程', '人数', '姓名', '上课地点', '创建人', '创建时间'];
+        const rows = records.map(r => [r.campus, r.time, r.className, r.count, r.teacher, r.location, r.createdBy, r.createdAt]);
+        let csv = '\uFEFF' + headers.join(',') + '\n';
+        rows.forEach(row => {
+            const escaped = row.map(cell => {
+                if (typeof cell === 'string' && (cell.includes(',') || cell.includes('"') || cell.includes('\n'))) {
+                    return '"' + cell.replace(/"/g, '""') + '"';
+                }
+                return cell;
+            }).join(',');
+            csv += escaped + '\n';
+        });
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = '训练数据.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+    });
+
+    resetBtn.addEventListener('click', async () => {
+        if (confirm('确定要清空所有数据吗？此操作不可恢复。')) {
+            // 调用后端清空接口（需在 server.js 中实现）
+            await fetch('/api/reset', { method: 'POST' });
+            await fetchTrainings();
+            await fetchLogs();
+        }
+    });
+
+    searchInput.addEventListener('input', (e) => {
+        searchTerm = e.target.value;
+        renderTable();
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        searchTerm = '';
+        renderTable();
+    });
+
+    // 表头排序
+    document.querySelectorAll('th[data-col]').forEach(th => {
+        th.addEventListener('click', () => {
+            const col = th.getAttribute('data-col');
+            if (col === sortColumn) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = col;
+                sortDirection = 'asc';
+            }
+            renderTable();
+        });
+    });
+
+    // 初始化加载数据
+    fetchTrainings();
+    fetchLogs();
+})();
+</script>
+</body>
+</html>
